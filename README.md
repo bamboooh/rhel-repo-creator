@@ -86,3 +86,25 @@ sed -i 's/enabled=1/enabled=0/g' /etc/yum.repos.d/*
 
 ---
 以上
+
+
+## バージョン別のファイルと作業前の確認
+
+| 対象 | 作成スクリプト | 設定例 |
+|---|---|---|
+| RHEL 7 | [createRepositry_rh7.sh](./createRepositry_rh7.sh) | [rhel7_local.repo](./rhel7_local.repo) |
+| RHEL 9 | [createRepositry_rh9.sh](./createRepositry_rh9.sh) | [rhel9_local.repo](./rhel9_local.repo) |
+
+`[x]` はバージョン番号の置き換え箇所です。RHEL 8 での動作は未確認です。契約・サポート状況と配布条件を確認してください。
+
+既存設定の一括置換は対象外のリポジトリまで無効にする可能性があります。先に設定を退避し、ローカル設定のリポジトリID、マウント先、参照先を照合してください。まず検証環境で、設定ファイルを変更せずに対象だけを確認できます。
+
+```sh
+# LOCAL_ID を設定ファイルの角括弧内の実際のIDに置き換える
+# RHEL 7
+yum --disablerepo='*' --enablerepo='LOCAL_ID' repolist
+# RHEL 9
+dnf --disablerepo='*' --enablerepo='LOCAL_ID' repolist
+```
+
+一覧の確認だけなら `yum update` は不要です。更新は影響範囲と復旧手順を確認した上で別途実施してください。
