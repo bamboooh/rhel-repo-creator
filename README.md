@@ -2,23 +2,27 @@
 
 <a id="説明"></a>
 
-インターネットに接続できない RHEL サーバーで、`yum` や `dnf` を使ってパッケージをインストールするためのスクリプトです。ネットワークに接続できる別のサーバーで RPM とリポジトリ情報をまとめ、ISO ファイルとして持ち込みます。
+インターネットに接続できない RHEL サーバーで、`dnf` や `yum` を使ってパッケージをインストール・更新するためのスクリプトです。外部に接続できる RHEL で RPM とメタデータを ISO にまとめ、内部環境に持ち込みます。
 
-| 作業する場所 | 作業内容 |
-|---|---|
-| 作成側（オンライン） | リポジトリを同期し、ISO ファイルを作成する |
-| 利用側（オフライン） | ISO をマウントし、必要なパッケージをインストールする |
+**ISO の作成手順は共通です。** [手順 1](#build-iso) の後、内部環境に合わせて A または B を選びます。
+
+| 利用方法 | ISO をマウントする場所 | 利用側の `.repo` の参照先 |
+|---|---|---|
+| [A. 各サーバーで直接利用](#local-iso) | 利用する各サーバー | `file:///mnt/repos/…` |
+| [B. 内部ネットワークで HTTP 配信](#http-iso) | `httpd` を導入したリポジトリサーバー 1 台 | `http://repo.example.internal/rhel9/repos/…` |
+
+B では、利用側に ISO をコピーする必要はありません。各サーバーは内部のリポジトリサーバーから、メタデータと必要な RPM だけを取得します。
 
 ## バージョン別のファイルと作業前の確認
 
-作成側と利用側で RHEL のメジャーバージョンとアーキテクチャをそろえ、該当する行の **スクリプトと設定ファイルを一組** で使います。
+作成側と利用側で RHEL のメジャーバージョンとアーキテクチャをそろえ、対象に合ったスクリプトを選びます。同梱の `.repo` は A 用です。B では後述の HTTP 用設定を使います。
 
-| 対象 | 作成側で使うスクリプト | 利用側で使う設定ファイル |
+| 対象 | 作成側で使うスクリプト | A で使う設定ファイル |
 |---|---|---|
 | RHEL 7（x86_64） | [createRepositry_rh7.sh](./createRepositry_rh7.sh) | [rhel7_local.repo](./rhel7_local.repo) |
 | RHEL 9（x86_64） | [createRepositry_rh9.sh](./createRepositry_rh9.sh) | [rhel9_local.repo](./rhel9_local.repo) |
 
-RHEL 8 での動作は未確認です。以下は **RHEL 9** の例です。RHEL 7 の場合は表のファイル名を使い、利用側のコマンドは `dnf` を `yum` に読み替えてください。操作は root 権限で行います。
+RHEL 8 での動作は未確認です。以下は **RHEL 9** の例です。A を RHEL 7 で使う場合は表のファイル名を使い、利用側のコマンドは `dnf` を `yum` に読み替えてください。B の設定例は RHEL 9 専用です。操作は root 権限で行います。
 
 <a id="リポジトリ作成前の注意"></a>
 
@@ -36,6 +40,8 @@ RHEL 8 での動作は未確認です。以下は **RHEL 9** の例です。RHEL
 | RHEL 9 | `rhel-9-for-x86_64-baseos-rpms`、`rhel-9-for-x86_64-appstream-rpms`、`codeready-builder-for-rhel-9-x86_64-rpms`、`epel` |
 
 <a id="リポジトリの作成方法"></a>
+
+<a id="build-iso"></a>
 
 ## 1. オンライン環境で ISO を作成する
 
@@ -79,11 +85,15 @@ tail -f "/opt/repository/log/$(date +%Y%m%d).log"
 | RHEL 7 の ISO | `/opt/repository/YYYYMMDD/reposYYYYMMDD_RHEL7.iso` |
 | RHEL 9 の ISO | `/opt/repository/YYYYMMDD/reposYYYYMMDD_RHEL9.iso` |
 
-**ログの「終了」は各コマンドの成功を保証しません。** パッケージ取得、メタデータ作成、ISO 作成の各段階でエラーがないことを確認してください。ISO と、表で選んだ `.repo` ファイルを利用側へ転送します。
+**ログの「終了」は各コマンドの成功を保証しません。** パッケージ取得、メタデータ作成、ISO 作成の各段階でエラーがないことを確認してください。A では ISO と同梱の `.repo` を各サーバーへ、B では ISO だけを内部のリポジトリサーバーへ転送します。
 
 <a id="作成したリポジトリの使用方法"></a>
 
-## 2. オフライン環境で ISO を利用する
+<a id="2-オフライン環境で-iso-を利用する"></a>
+
+<a id="local-iso"></a>
+
+## 2A. 各サーバーで ISO を直接利用する
 
 <a id="リポジトリisoファイルをマウントする"></a>
 
@@ -131,7 +141,7 @@ dnf --setopt=reposdir="$repo_dir" info tree
 
 ### 必要なパッケージをインストールする
 
-`tree` を目的のパッケージ名に置き換えてください。インストール対象と依存パッケージの一覧を確認してから続行します。システム全体を更新する必要はありません。
+`tree` を目的のパッケージ名に置き換えてください。インストール対象と依存パッケージの一覧を確認してから続行します。インストール済みのパッケージを更新する場合は `install` を `update` に置き換えます。
 
 ```sh
 dnf --setopt=reposdir="$repo_dir" install tree
@@ -145,3 +155,125 @@ dnf --setopt=reposdir="$repo_dir" install tree
 cd /
 umount /mnt
 ```
+
+<a id="http-iso"></a>
+
+## 2B. 内部のリポジトリサーバーから HTTP で配信する
+
+```text
+外部に接続できる RHEL ── ISO を作成・搬入 ──▶ 内部の RHEL（httpd）
+                                               │ ISO を 1 回マウント
+                                               ├── HTTP ──▶ RHEL 9 サーバー A
+                                               └── HTTP ──▶ RHEL 9 サーバー B
+```
+
+ここでは、内部の RHEL に Apache HTTP Server（`httpd`）がインストール済みで、ドキュメントルートが `/var/www/html` の場合を例にします。`repo.example.internal` は利用側から名前解決できる実際のホスト名に、`192.0.2.0/24` は許可する内部ネットワークに置き換えてください。
+
+> **公開範囲を先に制限してください。** 契約上利用できる端末だけに配信し、インターネットには公開しません。ファイアウォールでも接続元を限定してください。HTTP では通信相手やメタデータの真正性を確認できないため、信頼できる閉域網を前提とします。それ以外では証明書を検証できる HTTPS を使用してください。
+
+### 配信側：アクセスできる端末を限定する
+
+専用の空ディレクトリ `/var/www/html/rhel9` を用意し、次の内容を `/etc/httpd/conf.d/rhel9-repo.conf` に保存します。既存サイトの設定やマウント先と重複しないことを確認してください。
+
+```apache
+<Directory "/var/www/html/rhel9">
+    Options None
+    AllowOverride None
+    Require ip 192.0.2.0/24
+</Directory>
+```
+
+```sh
+mkdir -p /var/www/html/rhel9
+httpd -t
+```
+
+`Syntax OK` を確認してから、稼働中なら `systemctl reload httpd`、停止中なら `systemctl start httpd` を実行します。設定の反映に失敗した場合は ISO をマウントしないでください。
+
+### 配信側：ISO を読み取り専用でマウントする
+
+ISO ファイル自体はドキュメントルートの外に保管します。例では `/opt/repository/repos20240719_RHEL9.iso` に転送しています。ファイル名は実際のものに置き換えてください。次は SELinux が有効な RHEL 9 の例です。ISO 内のファイルを `httpd` が読み取れるよう、マウント時にコンテキストを指定します。
+
+```sh
+mount -o loop,ro,nosuid,nodev,noexec,context=system_u:object_r:httpd_sys_content_t:s0 \
+  /opt/repository/repos20240719_RHEL9.iso /var/www/html/rhel9
+findmnt /var/www/html/rhel9
+ls /var/www/html/rhel9/repos/*/repodata/repomd.xml
+```
+
+**`baseurl` には ISO ファイルの URL ではなく、`repodata/` があるディレクトリの URL を指定します。** 例えば BaseOS の場合、次の 3 つが対応します。
+
+| 場所 | パスまたは URL |
+|---|---|
+| ISO 内 | `repos/rhel-9-for-x86_64-baseos-rpms/` |
+| 配信側 | `/var/www/html/rhel9/repos/rhel-9-for-x86_64-baseos-rpms/` |
+| 利用側の `baseurl` | `http://repo.example.internal/rhel9/repos/rhel-9-for-x86_64-baseos-rpms/` |
+
+### 利用側：HTTP でメタデータを取得できるか確認する
+
+ここからは **利用側の各 RHEL 9 サーバー** で実行します。ISO のマウントは不要です。BaseOS と AppStream の両方で、XML の先頭に `repomd` 要素があることを確認します。
+
+```sh
+curl -fsS http://repo.example.internal/rhel9/repos/rhel-9-for-x86_64-baseos-rpms/repodata/repomd.xml | sed -n '1,3p'
+curl -fsS http://repo.example.internal/rhel9/repos/rhel-9-for-x86_64-appstream-rpms/repodata/repomd.xml | sed -n '1,3p'
+```
+
+ディレクトリ一覧は無効なので、一覧が表示されなくても問題ありません。**XML ファイルへのアクセス**が `403` なら許可した接続元、読み取り権限、`ls -Z` で SELinux のラベルを確認します。`404` ならマウント状態と URL の `repos/` 以下を照合します。
+
+### 利用側：HTTP 用のリポジトリを登録する
+
+既存の設定と混ざらないように、専用ディレクトリを作ります。
+
+```sh
+mkdir -p /etc/yum.repos.d/internal-rhel9
+```
+
+次の内容を `/etc/yum.repos.d/internal-rhel9/rhel9_http.repo` に保存します。Red Hat の署名鍵が利用側の指定パスにあることを確認してください。
+
+```ini
+[internal-rhel9-baseos]
+name=RHEL 9 BaseOS (internal HTTP)
+baseurl=http://repo.example.internal/rhel9/repos/rhel-9-for-x86_64-baseos-rpms/
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+[internal-rhel9-appstream]
+name=RHEL 9 AppStream (internal HTTP)
+baseurl=http://repo.example.internal/rhel9/repos/rhel-9-for-x86_64-appstream-rpms/
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+```
+
+CodeReady Builder や EPEL が必要な場合は、ISO 内の該当ディレクトリに合わせて別のセクションを追加します。EPEL には信頼できる EPEL 9 の署名鍵を使います。
+
+### 利用側：配信元を確認して更新する
+
+以下は同じ Bash セッションで実行します。`--repo` で参照先を限定し、`--refresh` でキャッシュではなく配信中のメタデータを確認します。
+
+```bash
+opts=(--setopt=reposdir=/etc/yum.repos.d/internal-rhel9 --repo=internal-rhel9-baseos --repo=internal-rhel9-appstream)
+dnf "${opts[@]}" repolist
+dnf "${opts[@]}" --refresh makecache
+dnf "${opts[@]}" check-update
+```
+
+`repolist` に上記の 2 件が表示され、`makecache` が成功することを確認します。`check-update` の終了コードは `100` が更新候補あり、`0` が候補なし、`1` がエラーです。更新できるのは ISO に収録されたバージョンまでです。
+
+例えば `tree` だけを更新する場合は、次のように指定します。対象パッケージと依存関係を確認してから続行してください。
+
+```bash
+dnf "${opts[@]}" upgrade tree
+```
+
+全体を更新する場合は、事前に影響範囲と復旧手順を確認してから `dnf "${opts[@]}" upgrade` を実行します。リポジトリを追加した場合は `opts` にもその ID を `--repo=` で追加してください。
+
+### 配信側：新しい ISO に入れ替える
+
+配信中は ISO をマウントしたままにします。上記の手動マウントは再起動後に解除されるため、配信再開前に再マウントしてください。
+
+1. 新しい ISO を別名で搬入し、旧 ISO は復旧用に残します。
+2. 各サーバーのパッケージ操作と自動更新が停止していることを確認し、配信側で `umount /var/www/html/rhel9` を実行します。失敗したら入れ替えを中止します。
+3. 新しい ISO を同じ場所にマウントします。内部のディレクトリ構成が同じなら、各サーバーの `.repo` は変更不要です。
+4. 利用側で XML の取得と `--refresh makecache` を再確認してから更新を再開します。失敗した場合は旧 ISO に戻して再確認します。ISO を戻しても、適用済みのパッケージは元に戻りません。
